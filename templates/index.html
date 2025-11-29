@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Edusolve Predictor + AI Chat</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Crop Yield Predictor + AI Assistant</h1>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <h2>Predictor</h2>
+        <form id="predict-form">
+          <label>Year<input name="Year" required /></label>
+          <label>average_rain_fall_mm_per_year<input name="average_rain_fall_mm_per_year" required /></label>
+          <label>pesticides_tonnes<input name="pesticides_tonnes" required /></label>
+          <label>avg_temp<input name="avg_temp" required /></label>
+          <label>Area<input name="Area" required /></label>
+          <label>Item<input name="Item" required /></label>
+          <button type="submit">Get Prediction</button>
+        </form>
+        <div id="prediction-result" class="result"></div>
+      </section>
+
+      <section class="card chat-card">
+        <h2>AI Assistant</h2>
+        <div id="chat-window" class="chat-window"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" autocomplete="off" placeholder="Ask the assistant or request a prediction..." />
+          <button type="submit">Send</button>
+        </form>
+        <div style="margin-top:8px;">
+          <button id="reset-chat">Reset Chat</button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <small>LLM integration: requires OPENAI_API_KEY on the server. Do not share secrets.</small>
+    </footer>
+  </div>
+
+  <script>
+    // Basic styling behavior and fetch-based chat/predict
+    function appendMessage(who, text) {
+      const w = document.getElementById("chat-window");
+      const d = document.createElement("div");
+      d.className = "msg " + (who === "user" ? "user" : "assistant");
+      d.innerText = text;
+      w.appendChild(d);
+      w.scrollTop = w.scrollHeight;
+    }
+
+    // Predictor form
+    document.getElementById("predict-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const data = new FormData(form);
+      const body = Object.fromEntries(data.entries());
+      const res = await fetch("/predict", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(body)
+      });
+      const json = await res.json();
+      if (res.ok) {
+        document.getElementById("prediction-result").innerText = "Prediction: " + json.prediction;
+        // Also add a chat entry summarizing prediction
+        appendMessage("assistant", `Prediction: ${json.prediction}`);
+      } else {
+        document.getElementById("prediction-result").innerText = "Error: " + (json.error || JSON.stringify(json));
+      }
+    });
+
+    // Chat form
+    document.getElementById("chat-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("chat-input");
+      const message = input.value.trim();
+      if (!message) return;
+      appendMessage("user", message);
+      input.value = "";
+      // if user tries to send a JSON object for prediction, detect it
+      let payload = {message};
+      try {
+        const maybeJson = JSON.parse(message);
+        if (typeof maybeJson === "object") {
+          payload.inputs = maybeJson;
+        }
+      } catch (err) {
+        // not JSON, ignore
+      }
+      // Send to server
+      const resp = await fetch("/chat", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(payload)
+      });
+      const j = await resp.json();
+      appendMessage("assistant", j.reply);
+    });
+
+    document.getElementById("reset-chat").addEventListener("click", async () => {
+      await fetch("/reset_chat", {method: "POST"});
+      document.getElementById("chat-window").innerHTML = "";
+      appendMessage("assistant", "Conversation reset.");
+    });
+
+    // Welcome message from assistant
+    appendMessage("assistant", "Hello — I'm your AI assistant. I can explain predictions, help prepare model inputs, and run predictions if you send inputs as JSON in the chat (e.g. {\"Year\":2024,...}).");
+  </script>
+</body>
+</html>
